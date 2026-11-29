@@ -25,6 +25,7 @@ import json
 import re
 from datetime import datetime, timezone
 from typing import Any, Protocol
+from urllib.parse import quote
 
 from core.facts import HarvestedField
 from core.seeds import Seed
@@ -85,7 +86,7 @@ class PyPIClient:
 
         try:
             resp = self._http.get(
-                _STATS_URL.format(name=name),
+                _STATS_URL.format(name=quote(name, safe="")),
                 headers={"Accept": "application/json"},
                 timeout=15.0,
             )
@@ -132,7 +133,7 @@ class PyPIClient:
             return "unverified", "entry has no GitHub repo to verify against"
         try:
             resp = self._http.get(
-                _META_URL.format(name=name),
+                _META_URL.format(name=quote(name, safe="")),
                 headers={"Accept": "application/json"},
                 timeout=15.0,
             )

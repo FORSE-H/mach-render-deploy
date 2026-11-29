@@ -248,3 +248,14 @@ def test_pypi_unknown_package_is_not_found():
     http = FakeHttp([])  # every route 404s
     facts = PyPIClient(http).fetch_signals(_seed("nonexistent-xyz", "https://github.com/a/b"))
     assert facts[0].fetch_status == "not_found"
+
+
+def test_pypi_name_is_url_encoded_in_requests():
+    # A name with a path-like character must not break out of its URL segment:
+    # the requested URLs should carry the encoded form, never a raw slash.
+    http = FakeHttp()  # all 404 — we only inspect the URLs it tried
+    PyPIClient(http).fetch_signals(_seed("weird/name", "https://github.com/a/b"))
+    assert http.calls, "expected at least one request"
+    for url in http.calls:
+        assert "weird/name" not in url  # raw slash never sent
+        assert "weird%2Fname" in url    # encoded form sent instead
