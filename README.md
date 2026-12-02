@@ -14,6 +14,22 @@ the service serves immediately on wake — no boot-time harvest.
 
 The free plan sleeps after ~15 min idle; the next request wakes it (~50s).
 
+## Vendored from the canonical backend — do NOT hand-edit
+
+The harvester code and seed list here are **vendored** from the single source of
+truth, the private `FORSE-H/mach-backend` repo. Do **not** hand-edit them in this
+repo — change them in `mach-backend`, and its vendor workflow opens a PR here with
+the update. These paths are generated:
+
+- `core/`
+- `adapters/`
+- `ingest.py`
+- `data/seeds.csv`
+
+This repo keeps its **own** `edges/`, `pyproject.toml`, and `uv.lock` (never
+vendored). A `vendor-guard` workflow fails CI if any backend-private file appears
+here or if `edges/` is overwritten by a sync.
+
 ## Endpoints
 
 - `GET /catalog` — list entries (`?category=software|ai-ml-models|...`)
