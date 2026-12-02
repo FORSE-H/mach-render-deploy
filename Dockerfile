@@ -1,9 +1,16 @@
 # MACH catalog — combined REST + MCP server for Render (baked-DB variant).
 #
-# Unlike the boot-build Dockerfile, this copies a pre-built data/mach.duckdb into
-# the image, so a cold start is just "wake and serve" — no harvest on boot. The
-# catalogue is refreshed by rebuilding the DB locally and redeploying the image.
+# The pre-built DuckDB is downloaded into the image at build time from a published
+# release asset (not committed to git), so a cold start is just "wake and serve" —
+# no harvest on boot. The catalogue is refreshed by the harvest publishing a new
+# validated asset and redeploying the image. MACH_DB is the asset URL (an ARG so
+# it is pinned per build and easy to point at a staging asset).
 FROM python:3.12-slim
+
+# The published, validated DuckDB asset. Defaults to the latest release asset on
+# the public render-deploy repo; the harvest publishes it only after passing the
+# row-count + schema validation gate (see .github/workflows/harvest.yml).
+ARG MACH_DB_URL="https://github.com/FORSE-H/mach-render-deploy/releases/latest/download/mach.duckdb"
 
 COPY --from=ghcr.io/astral-sh/uv:0.5.11 /uv /bin/uv
 
@@ -27,8 +34,14 @@ RUN uv sync --frozen --no-dev
 # Pre-download the embedding model at build time (needed for /search at runtime).
 RUN uv run python -c "from fastembed import TextEmbedding; TextEmbedding(model_name='sentence-transformers/all-MiniLM-L6-v2')"
 
-# Bake the pre-built catalogue into the image — no boot-time harvest.
-COPY data/mach.duckdb ./data/mach.duckdb
+# Download the pre-built, validated catalogue into the image — no boot-time
+# harvest, and no 17MB binary committed to git. Fails the build if the download
+# is missing or empty (test -s), so a broken asset never ships as a live image.
+RUN mkdir -p data \
+    && echo "Downloading DuckDB asset: ${MACH_DB_URL}" \
+    && curl -fsSL --retry 3 "${MACH_DB_URL}" -o data/mach.duckdb \
+    && test -s data/mach.duckdb \
+    && echo "DuckDB downloaded: $(wc -c < data/mach.duckdb) bytes"
 
 EXPOSE 10000
 CMD uv run uvicorn edges.server:app --host 0.0.0.0 --port ${PORT:-10000}
