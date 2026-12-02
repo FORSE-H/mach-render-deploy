@@ -35,13 +35,17 @@ RUN uv sync --frozen --no-dev
 RUN uv run python -c "from fastembed import TextEmbedding; TextEmbedding(model_name='sentence-transformers/all-MiniLM-L6-v2')"
 
 # Download the pre-built, validated catalogue into the image — no boot-time
-# harvest, and no 17MB binary committed to git. Fails the build if the download
-# is missing or empty (test -s), so a broken asset never ships as a live image.
-RUN mkdir -p data \
-    && echo "Downloading DuckDB asset: ${MACH_DB_URL}" \
-    && curl -fsSL --retry 3 "${MACH_DB_URL}" -o data/mach.duckdb \
-    && test -s data/mach.duckdb \
-    && echo "DuckDB downloaded: $(wc -c < data/mach.duckdb) bytes"
+# harvest, and no 17MB binary committed to git. Uses Python (already in the
+# image; python:3.12-slim has no curl/wget) so no extra apt layer. Fails the
+# build if the download is missing or empty, so a broken asset never ships.
+RUN mkdir -p data && MACH_DB_URL="${MACH_DB_URL}" python -c "\
+import os, sys, urllib.request; \
+url = os.environ['MACH_DB_URL']; \
+print('Downloading DuckDB asset:', url); \
+urllib.request.urlretrieve(url, 'data/mach.duckdb'); \
+n = os.path.getsize('data/mach.duckdb'); \
+print('DuckDB downloaded:', n, 'bytes'); \
+sys.exit('ERROR: downloaded DuckDB is empty' if n == 0 else 0)"
 
 EXPOSE 10000
 CMD uv run uvicorn edges.server:app --host 0.0.0.0 --port ${PORT:-10000}
