@@ -1,8 +1,22 @@
 # MACH Catalog API — Render deploy
 
 Combined REST + MCP server for **MACH — Machine-Actionable Catalog for Healthcare**.
-The DuckDB catalogue (206 entries, with embeddings) is baked into the image, so
-the service serves immediately on wake — no boot-time harvest.
+The DuckDB catalogue (with embeddings) is baked into the image, so the service
+serves immediately on wake — no boot-time harvest.
+
+## How the three repos connect
+
+MACH is three repos with one data flow:
+
+| Repo | Visibility | Role |
+|---|---|---|
+| **mach-render-deploy** (this) | public | **Runs.** Executes the weekly harvest and **serves this live REST + MCP API** from the built DuckDB. Its harvester + seeds are vendored from the backend — do not hand-edit them here. |
+| **mach-backend** | private | **Canonical source of truth.** Owns the seed list and the harvester; **vendors** them into this repo via a reviewable PR. |
+| [**MACH**](https://github.com/FORSE-H/MACH) | public | **The site.** Static catalogue on GitHub Pages; consumes the `signals.json` this repo produces each harvest. |
+
+Data flow: **seeds.csv** → this repo's harvest → DuckDB + `signals.json` → the
+MACH site renders entries enriched with those signals, and this API serves the
+same data to apps / AI agents.
 
 ## Deploy to Render
 
