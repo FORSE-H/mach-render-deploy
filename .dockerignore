@@ -1,0 +1,34 @@
+# Keep the public image lean AND keep anything private-by-convention out of the
+# build context, as defense-in-depth. The Dockerfile only COPYs core/ adapters/
+# edges/ (and, at build time, downloads the DB), so these would not enter the
+# image anyway — but excluding them here means a stray file can never ride along.
+
+# VCS / CI / tooling
+.git/
+.github/
+.venv/
+__pycache__/
+*.pyc
+.ruff_cache/
+.pytest_cache/
+.fastembed_cache/
+
+# Tests are not needed in the served image
+tests/
+
+# Built/transient DuckDB artifacts (the DB is provided at build time, not from the tree)
+*.duckdb
+*.duckdb.wal
+*.duckdb.build*
+
+# Private-by-convention backend material that must never appear in this public
+# image even if it somehow landed in the tree (the vendor sync never copies these).
+PRD.md
+docs/
+.claude/
+harvester/
+README_HF.md
+Dockerfile.render
+*_backup_*
+*.env
+.env

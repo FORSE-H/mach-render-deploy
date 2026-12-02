@@ -1,0 +1,68 @@
+name: Vendor guard
+
+# Defense-in-depth for the backend -> render vendor sync.
+#
+# The harvester code (core/, adapters/, ingest.py) and data/seeds.csv are
+# VENDORED from the canonical private repo FORSE-H/mach-backend. The backend's
+# vendor workflow already applies a positive allowlist + leak-guard before it
+# opens a PR here. This job is the independent second check on the render side:
+# it FAILS if any backend-private file ever appears in this public tree, and it
+# asserts that edges/ is still render's own (never overwritten by the sync).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  no-private-leak:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Refuse any backend-private sentinel in the tree
+        run: |
+          set -euo pipefail
+          # These belong only to the private backend repo and must never be
+          # tracked here. (edges/ is checked separately below — render keeps it.)
+          sentinels=(
+            "PRD.md"
+            "docs"
+            ".claude"
+            "harvester"
+            "README_HF.md"
+            "Dockerfile.render"
+          )
+          found=""
+          for s in "${sentinels[@]}"; do
+            # match a tracked path that is exactly, or under, the sentinel
+            if git ls-files --error-unmatch "$s" >/dev/null 2>&1 \
+               || [ -n "$(git ls-files "$s" "$s/**" 2>/dev/null)" ]; then
+              found="$found $s"
+            fi
+          done
+          if [ -n "$found" ]; then
+            echo "::error::vendor-guard: backend-private path(s) present in render:$found"
+            exit 1
+          fi
+          echo "vendor-guard: no backend-private sentinels present."
+
+      - name: Assert edges/ is render's own (not overwritten by the sync)
+        run: |
+          set -euo pipefail
+          f="edges/server.py"
+          test -f "$f" || { echo "::error::$f missing"; exit 1; }
+          # render's combined entrypoint wires a shared usage counter
+          # (default_usage_counter / usage=usage); backend's server.py does NOT.
+          # If this marker is gone, render's edges/ was clobbered by a vendor
+          # sync that should never touch edges/.
+          if ! grep -q "default_usage_counter" "$f"; then
+            echo "::error::vendor-guard: $f lost its render-specific marker (default_usage_counter) — edges/ may have been overwritten by the vendor sync (it must NOT be)."
+            exit 1
+          fi
+          echo "vendor-guard: edges/server.py is render's own (usage-counter marker present)."
