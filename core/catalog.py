@@ -129,6 +129,9 @@ def get_history(store: EntryStore, identifier: str) -> list[ChangeEvent]:
     ]
 
 
+_MAX_SEARCH_LIMIT = 100  # upper bound on a caller-supplied search `limit`
+
+
 def search(
     store: EntryStore,
     embedder: QueryEmbedder,
@@ -144,6 +147,9 @@ def search(
     """
     if not query.strip():
         return []
+    # Clamp the caller-supplied limit to a sane range so an MCP/REST caller can't
+    # request an unbounded result set (defensive; search is in-memory brute force).
+    limit = max(1, min(int(limit), _MAX_SEARCH_LIMIT))
     query_vector = embedder.embed([query])[0]
     ranked = store.search_similar(query_vector, limit=limit, category=category)
     return [

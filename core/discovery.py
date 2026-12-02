@@ -61,6 +61,22 @@ _HF_REJECT = re.compile(r"huggingface\.co/(?:collections|organizations|settings)
 _DOI_URL_RE = re.compile(r"(?:doi\.org/|dx\.doi\.org/)(10\.\d{4,9}/[-._;()/:A-Za-z0-9]+)", re.I)
 _DOI_BARE_RE = re.compile(r"\b(10\.\d{4,9}/[-._;()/:A-Za-z0-9]+)", re.I)
 
+# arXiv references — the dominant form for ML/medical-AI preprints, and often the
+# ONLY citation handle a repo gives (a formal DOI comes later, if ever). Catches
+# an arxiv.org/abs/<id> URL and a bibtex `eprint={<id>}`, with an optional version
+# suffix (v1, v2). The id maps to the registered DataCite DOI 10.48550/arXiv.<id>,
+# which OpenAlex resolves, so citations fire for arxiv-only entries too.
+_ARXIV_RE = re.compile(
+    r"(?:arxiv\.org/abs/|arxiv\.org/pdf/|arxiv[:=]\s*|eprint\s*=\s*[{\"']?)"
+    r"(\d{4}\.\d{4,5})(?:v\d+)?",
+    re.I,
+)
+
+
+def _arxiv_to_doi(arxiv_id: str) -> str:
+    """'2611.27517' -> '10.48550/arXiv.2611.27517' (DataCite's arXiv DOI prefix)."""
+    return f"10.48550/arXiv.{arxiv_id}"
+
 # Shields.io / badge URLs that encode a package name.
 _BADGE_PYPI_RE = re.compile(r"pypi/[a-z]+/([A-Za-z0-9._-]+)", re.I)
 _BADGE_NPM_RE = re.compile(r"npm/[a-z]+/((?:@[\w.-]+/)?[\w.-]+)", re.I)
@@ -119,6 +135,10 @@ def scan_text(text: str) -> Discovered:
     # Bare DOIs too (common in CITATION.cff / badges), de-duped against the above.
     for m in _DOI_BARE_RE.finditer(text):
         out._add(out.doi, _clean_doi(m.group(1)))
+    # arXiv ids (arxiv.org/abs/<id> or bibtex eprint={<id>}) -> their arXiv DOI,
+    # so an arxiv-only preprint still yields a resolvable, citable DOI.
+    for m in _ARXIV_RE.finditer(text):
+        out._add(out.doi, _arxiv_to_doi(m.group(1)))
 
     for m in _BADGE_PYPI_RE.finditer(text):
         out._add(out.pypi, _clean(m.group(1)))

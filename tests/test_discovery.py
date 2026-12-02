@@ -47,6 +47,26 @@ def test_scan_text_extracts_doi_from_url_and_bare():
     assert "10.5281/zenodo.123" in d.doi
 
 
+def test_scan_text_extracts_arxiv_id_as_doi():
+    # arxiv.org/abs/<id> and bibtex eprint={<id>} -> the arXiv DOI, so an
+    # arxiv-only preprint still yields a resolvable, citable DOI (OpenAlex).
+    text = ("[![Preprint](badge)](https://arxiv.org/abs/2611.27517)\n"
+            "@article{x, eprint={2611.27517}, archivePrefix={arXiv} }")
+    d = scan_text(text)
+    assert d.doi == ["10.48550/arXiv.2611.27517"]  # de-duped despite two mentions
+
+
+def test_scan_text_arxiv_version_suffix_is_stripped():
+    d = scan_text("see https://arxiv.org/abs/2305.12345v3 for details")
+    assert d.doi == ["10.48550/arXiv.2305.12345"]
+
+
+def test_scan_text_bare_number_without_arxiv_prefix_is_not_a_doi():
+    # A plain "1234.56789" (no arxiv/eprint context) must NOT be taken as an id.
+    d = scan_text("this release is version 2611.27517 of the tool")
+    assert d.doi == []
+
+
 def test_scan_text_strips_badge_svg_suffix_from_package_name():
     # Regression: shields.io badge .../pydicom.svg must become "pydicom", not "pydicom.svg".
     text = "[![PyPI](https://img.shields.io/pypi/v/pydicom.svg)](https://pypi.org/project/pydicom)"
