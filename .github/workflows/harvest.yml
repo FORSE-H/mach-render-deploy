@@ -2,11 +2,24 @@ name: Harvest signals
 
 # Re-harvests every seed's repo signals (stars, forks, last commit, licence),
 # re-scores each entry deterministically, and commits data/signals.json so the
-# public MACH site can bake those signals in at build time. Runs on a schedule
-# and on demand. Uses the built-in GITHUB_TOKEN (5000 req/hr) for GitHub reads.
+# public MACH site can bake those signals in at build time. Uses the built-in
+# GITHUB_TOKEN (5000 req/hr) for GitHub reads.
+#
+# Triggers:
+#   - push to main touching data/seeds.csv — a new/edited seed re-harvests at once
+#     (no 7-day wait for the weekly cron). seeds.csv is vendored from mach-backend,
+#     so this fires right after a vendor PR merges.
+#   - the weekly cron is now a SAFETY NET (fresh signals even with no seed change).
+#   - workflow_dispatch — manual run.
+# After committing a CHANGED signals.json, this notifies the MACH site to pull it
+# (push, not the old 06:30 poll) — see the "Notify the site" step.
 on:
+  push:
+    branches: [main]
+    paths:
+      - data/seeds.csv
   schedule:
-    - cron: '0 5 * * 1'   # Mondays 05:00 UTC
+    - cron: '0 5 * * 1'   # Mondays 05:00 UTC — safety-net refresh
   workflow_dispatch:
 
 concurrency:
@@ -45,21 +58,56 @@ jobs:
         run: uv run python scripts/export_signals.py --db data/mach.duckdb --out data/signals.json
 
       - name: Commit signals.json
+        id: commit
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add data/signals.json
-          git diff --staged --quiet && { echo "No signal changes to commit."; exit 0; }
+          if git diff --staged --quiet; then
+            echo "No signal changes to commit."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           git commit -m "chore: refresh harvested signals [skip ci]"
           # Push can race a merge that landed after checkout; rebase onto the
           # latest main and retry a few times. Only signals.json changed here,
           # so a rebase is conflict-free (the harvest is the sole writer of it).
           for attempt in 1 2 3 4 5; do
             if git push; then
-              echo "Pushed on attempt $attempt."; exit 0
+              echo "Pushed on attempt $attempt."
+              echo "changed=true" >> "$GITHUB_OUTPUT"
+              exit 0
             fi
             echo "Push rejected (attempt $attempt) — rebasing onto origin/main and retrying."
             git pull --rebase --autostash origin main
           done
           echo "Failed to push signals.json after 5 attempts." >&2
           exit 1
+
+      - name: Notify the MACH site that fresh signals exist
+        # Push, not poll: tell the site to pull the new signals.json immediately,
+        # instead of the old fixed 06:30 cron that raced this 05:00 harvest. Fires
+        # only when signals.json actually changed. SITE_DISPATCH_TOKEN is a
+        # fine-grained PAT scoped to the PUBLIC MACH repo only, permission
+        # Contents: Read and write (repository_dispatch is gated on it). public ->
+        # public, low risk; grants nothing in the private backend. If the secret
+        # is absent the step warns and the site's weekly cron still picks up signals.
+        if: steps.commit.outputs.changed == 'true'
+        env:
+          SITE_DISPATCH_TOKEN: ${{ secrets.SITE_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "${SITE_DISPATCH_TOKEN:-}" ]; then
+            echo "::warning::SITE_DISPATCH_TOKEN not set — skipping site notify; the site's weekly cron / manual run still picks up signals.json."
+            exit 0
+          fi
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${SITE_DISPATCH_TOKEN}" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            https://api.github.com/repos/FORSE-H/MACH/dispatches \
+            -d '{"event_type":"signals-updated"}')
+          if [ "$code" = "204" ]; then
+            echo "Notified MACH site (signals-updated)."
+          else
+            echo "::warning::Site dispatch returned HTTP $code — the site's weekly cron / manual run will still pick up signals.json."
+          fi
