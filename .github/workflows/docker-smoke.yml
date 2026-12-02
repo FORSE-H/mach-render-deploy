@@ -1,0 +1,82 @@
+name: Docker build + boot smoke
+
+# The deploy test that the Python unit tests cannot be: build the real image and
+# boot it, so a Dockerfile error or a won't-start image is caught in CI instead
+# of only on Render after merge. (This exists because a `curl`-not-in-slim-image
+# bug reached production once — the unit tests pass on the runner and never build
+# the image.)
+#
+# Steps: build the image (fails on any Dockerfile error), run the container, then
+# poll /readyz — which proves the process booted AND the downloaded DuckDB loaded
+# with entries (it 503s on an empty store).
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - render.yaml
+      - pyproject.toml
+      - uv.lock
+      - core/**
+      - adapters/**
+      - edges/**
+      - .github/workflows/docker-smoke.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-boot:
+    name: Build the image and boot it
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+
+      - name: Build the image
+        # Uses the same MACH_DB_URL default as the Dockerfile (the published
+        # catalog-db asset). A Dockerfile error — a missing tool, a bad layer —
+        # fails here, before any merge/deploy.
+        run: docker build -t mach-catalog:ci .
+
+      - name: Boot the container and smoke-test /readyz
+        run: |
+          set -euo pipefail
+          # Run detached on a fixed port; the app honours $PORT.
+          docker run -d --name mach-ci -e PORT=10000 -p 10000:10000 mach-catalog:ci
+
+          echo "Waiting for the app to come up (up to ~60s)…"
+          ok=""
+          for i in $(seq 1 30); do
+            code=$(curl -sS -o /tmp/readyz.json -w '%{http_code}' http://localhost:10000/readyz || echo 000)
+            if [ "$code" = "200" ]; then ok=1; break; fi
+            echo "  attempt $i: HTTP $code"
+            sleep 2
+          done
+
+          echo "----- container logs (tail) -----"
+          docker logs --tail 40 mach-ci || true
+          echo "---------------------------------"
+
+          if [ -z "$ok" ]; then
+            echo "::error::/readyz did not return 200 — the image did not boot or the DB did not load."
+            exit 1
+          fi
+          echo "----- /readyz -----"
+          cat /tmp/readyz.json; echo
+          # Sanity: the store must report entries (readyz already 503s if empty,
+          # but assert the field is a positive number for a clear failure message).
+          entries=$(python -c "import json,sys; d=json.load(open('/tmp/readyz.json')); print(d.get('entries',0))")
+          echo "entries served: $entries"
+          if [ "${entries:-0}" -lt 1 ]; then
+            echo "::error::the booted image served 0 entries — the DuckDB did not load correctly."
+            exit 1
+          fi
+          echo "Smoke test passed: image builds, boots, and serves $entries entries."
+
+      - name: Stop the container
+        if: always()
+        run: docker rm -f mach-ci || true
