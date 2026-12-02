@@ -21,6 +21,11 @@ on:
   schedule:
     - cron: '0 5 * * 1'   # Mondays 05:00 UTC — safety-net refresh
   workflow_dispatch:
+    inputs:
+      publish_db:
+        description: "Build+validate the served DuckDB and PUBLISH it as a release asset (and fire the Render deploy hook). Off by default: the harvest then only builds+validates, proving the gate without changing what is served."
+        type: boolean
+        default: false
 
 concurrency:
   group: harvest
@@ -111,3 +116,100 @@ jobs:
           else
             echo "::warning::Site dispatch returned HTTP $code — the site's weekly cron / manual run will still pick up signals.json."
           fi
+
+      # ----- DB off Git: build the SERVED DuckDB (with embeddings), validate it,
+      # ----- then publish it as a release asset the image downloads at build time.
+      # The served DB needs embeddings for /search, so this is a SEPARATE build
+      # from the --no-embed signals harvest above, into a distinct path.
+      - name: Build the served DuckDB (with embeddings)
+        run: uv run python ingest.py --seeds data/seeds.csv --db data/mach.served.duckdb
+
+      - name: Validate the served DuckDB BEFORE publishing
+        # GATE (non-negotiable): a bad harvest must never become "latest".
+        #  1. Schema gate — open_for_serving runs check_version and rejects a
+        #     stale/incompatible schema loudly.
+        #  2. Row-count floor — entry_count must be >= 90% of the last published
+        #     signals.json's count (refuse-to-blank; a half/empty build fails).
+        # If either check fails the job stops here: no asset is published and the
+        # deploy hook never fires, so the live image keeps serving the last-good DB.
+        run: |
+          uv run python - <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          from adapters.store import DuckDbStore
+
+          db = Path("data/mach.served.duckdb")
+          # 1) schema gate (raises if the schema version is wrong)
+          store = DuckDbStore.open_for_serving(db)
+          try:
+              n = len(store.list_seeds())
+          finally:
+              store.close()
+          print(f"served DB opened read-only; {n} entries")
+
+          # 2) row-count floor vs the last published signals.json
+          prev = 0
+          sp = Path("data/signals.json")
+          if sp.exists():
+              prev = json.loads(sp.read_text(encoding="utf-8")).get("entry_count", 0)
+          floor = int(prev * 0.9)
+          print(f"entry_count={n}  previous={prev}  floor(90%)={floor}")
+          if n < floor:
+              print(f"::error::served DB has {n} entries, below the {floor} floor "
+                    f"(90% of previous {prev}) — refusing to publish a shrunken catalogue.")
+              sys.exit(1)
+          print("validation passed")
+          PY
+
+      - name: Stage ONLY the DuckDB for publishing
+        # Hard guarantee: exactly one file (the DB) is uploaded — no notes, seeds,
+        # or anything else. Rename to the asset's public name.
+        if: >-
+          github.event_name == 'workflow_dispatch' &&
+          inputs.publish_db == true
+        run: |
+          mkdir -p dist
+          cp data/mach.served.duckdb dist/mach.duckdb
+          count=$(ls -1 dist | wc -l)
+          if [ "$count" -ne 1 ] || [ ! -f dist/mach.duckdb ]; then
+            echo "::error::publish set must be exactly {mach.duckdb}; found: $(ls dist)"; exit 1
+          fi
+          echo "staged dist/mach.duckdb ($(wc -c < dist/mach.duckdb) bytes) — nothing else"
+
+      - name: Publish the validated DuckDB as a release asset
+        # Uses GitHub's own gh CLI (pre-installed on the runner, authed by
+        # GITHUB_TOKEN) — no third-party action. Creates the 'catalog-db' release
+        # once, then overwrites its single mach.duckdb asset on each publish.
+        if: >-
+          github.event_name == 'workflow_dispatch' &&
+          inputs.publish_db == true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if ! gh release view catalog-db >/dev/null 2>&1; then
+            gh release create catalog-db \
+              --title "Catalog DuckDB (latest)" \
+              --notes "Validated DuckDB catalogue built by the harvest. Derived from public data; downloaded into the served image at build time." \
+              --latest
+          fi
+          # --clobber overwrites the existing asset so the URL stays stable.
+          gh release upload catalog-db dist/mach.duckdb --clobber
+          echo "Published dist/mach.duckdb to the catalog-db release."
+
+      - name: Fire the Render deploy hook (pull the fresh asset)
+        # Second credential: RENDER_DEPLOY_HOOK_URL is a Render-issued secret webhook
+        # URL (NOT a GitHub token). Firing it tells Render to rebuild the image, which
+        # downloads the just-published asset. Only after a passing validation + publish.
+        if: >-
+          github.event_name == 'workflow_dispatch' &&
+          inputs.publish_db == true
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "${RENDER_DEPLOY_HOOK_URL:-}" ]; then
+            echo "::warning::RENDER_DEPLOY_HOOK_URL not set — asset published, but not triggering a redeploy. Deploy manually in Render to pick it up."
+            exit 0
+          fi
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "${RENDER_DEPLOY_HOOK_URL}")
+          echo "Render deploy hook returned HTTP $code"
