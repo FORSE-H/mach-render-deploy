@@ -21,12 +21,12 @@ from __future__ import annotations
 import json
 import re
 from datetime import datetime, timezone
-from typing import Any, Protocol
+from typing import Protocol
 from urllib.parse import quote
 
 from core.discovery import (
-    Discovered,
     MANIFEST_PARSERS,
+    Discovered,
     parse_citation_cff,
     scan_text,
 )

@@ -116,8 +116,7 @@ class GitHubClient:
             detected = self._detect_license_from_file(owner, repo)
             if detected:
                 fields = [
-                    f if f.field_name != "license"
-                    else _replace_license(f, detected)
+                    f if f.field_name != "license" else _replace_license(f, detected)
                     for f in fields
                 ]
 
@@ -127,8 +126,11 @@ class GitHubClient:
 
         def extra(name: str, value: Any) -> HarvestedField:
             return HarvestedField(
-                field_name=name, value=None if value is None else str(value),
-                source_id=self.source_id, raw_value="", harvested_at=now,
+                field_name=name,
+                value=None if value is None else str(value),
+                source_id=self.source_id,
+                raw_value="",
+                harvested_at=now,
             )
 
         langs = self._language_breakdown(owner, repo)
@@ -147,11 +149,16 @@ class GitHubClient:
         body = self._get_json(f"{_API_BASE}/repos/{owner}/{repo}/languages")
         if not isinstance(body, dict) or not body:
             return None
-        total = sum(v for v in body.values() if isinstance(v, int))
+        # Only integer byte-counts are usable; guard against an unexpected shape
+        # (a non-int value would crash the sort comparing bool/str to int).
+        counts = {k: v for k, v in body.items() if isinstance(v, int)}
+        total = sum(counts.values())
         if total <= 0:
             return None
-        pairs = sorted(body.items(), key=lambda kv: kv[1], reverse=True)
-        return ",".join(f"{lang}:{round(100 * n / total)}" for lang, n in pairs if round(100 * n / total) >= 1)
+        pairs = sorted(counts.items(), key=lambda kv: kv[1], reverse=True)
+        return ",".join(
+            f"{lang}:{round(100 * n / total)}" for lang, n in pairs if round(100 * n / total) >= 1
+        )
 
     def _code_health(self, owner: str, repo: str) -> dict[str, str]:
         """Honest proxies for 'is this a serious codebase': does it have tests,
@@ -161,13 +168,16 @@ class GitHubClient:
         tree = self._get_json(f"{_API_BASE}/repos/{owner}/{repo}/git/trees/HEAD")
         if isinstance(tree, dict) and isinstance(tree.get("tree"), list):
             names = {str(n.get("path", "")).lower() for n in tree["tree"]}
-            has_tests = any(p in names for p in ("tests", "test", "spec", "specs")) or \
-                any(p.startswith("test_") or p.endswith("_test.py") for p in names)
-            has_ci = ".github" in names or any(
-                p in names for p in (".gitlab-ci.yml", ".travis.yml", "azure-pipelines.yml", ".circleci")
+            has_tests = any(p in names for p in ("tests", "test", "spec", "specs")) or any(
+                p.startswith("test_") or p.endswith("_test.py") for p in names
             )
-            has_docs = any(p in names for p in ("docs", "doc", "documentation")) or \
-                any(p.startswith("readme") for p in names)
+            has_ci = ".github" in names or any(
+                p in names
+                for p in (".gitlab-ci.yml", ".travis.yml", "azure-pipelines.yml", ".circleci")
+            )
+            has_docs = any(p in names for p in ("docs", "doc", "documentation")) or any(
+                p.startswith("readme") for p in names
+            )
             out["has_tests"] = str(has_tests)
             out["has_ci"] = str(has_ci)
             out["has_docs"] = str(has_docs)

@@ -109,15 +109,15 @@ class DiscoveryEnrichedSource:
 
     def __init__(
         self,
-        discovery,            # DiscoveryClient
+        discovery,  # DiscoveryClient
         *,
-        conda=None,           # CondaClient
-        npm=None,             # NpmClient
-        cran=None,            # CranClient
-        openalex=None,        # OpenAlexClient (citations from a discovered DOI)
-        openssf=None,         # OpenSSFClient (security posture from the repo URL)
-        osv=None,             # OSVClient (known advisories from a discovered package)
-        hf=None,              # HuggingFaceClient (optional: enrich discovered HF ids)
+        conda=None,  # CondaClient
+        npm=None,  # NpmClient
+        cran=None,  # CranClient
+        openalex=None,  # OpenAlexClient (citations from a discovered DOI)
+        openssf=None,  # OpenSSFClient (security posture from the repo URL)
+        osv=None,  # OSVClient (known advisories from a discovered package)
+        hf=None,  # HuggingFaceClient (optional: enrich discovered HF ids)
     ) -> None:
         self._discovery = discovery
         self._conda = conda
@@ -132,9 +132,7 @@ class DiscoveryEnrichedSource:
         if not seed.code_repository:
             return []
         found = self._discovery.discover(seed.code_repository)
-        fields: list[HarvestedField] = list(
-            self._discovery.fetch_signals_from_discovered(found)
-        )
+        fields: list[HarvestedField] = list(self._discovery.fetch_signals_from_discovered(found))
 
         # Feed the discovered names to each registry (first name per kind — the
         # declared/most-prominent one; extras are recorded in the discovered_* fact).

@@ -32,7 +32,7 @@ class Discovered:
     conda: list[str] = field(default_factory=list)
     npm: list[str] = field(default_factory=list)
     cran: list[str] = field(default_factory=list)
-    hf: list[str] = field(default_factory=list)          # "org/name" model/dataset ids
+    hf: list[str] = field(default_factory=list)  # "org/name" model/dataset ids
     doi: list[str] = field(default_factory=list)
 
     def _add(self, bucket: list[str], value: str | None) -> None:
@@ -52,9 +52,7 @@ class Discovered:
 
 # A Hugging Face model/dataset reference: huggingface.co/[models|datasets/]org/name.
 # We reject bare org pages and /collections/ (not a single artifact).
-_HF_RE = re.compile(
-    r"huggingface\.co/(?:models/|datasets/)?([A-Za-z0-9][\w.-]+/[\w.-]+)", re.I
-)
+_HF_RE = re.compile(r"huggingface\.co/(?:models/|datasets/)?([A-Za-z0-9][\w.-]+/[\w.-]+)", re.I)
 _HF_REJECT = re.compile(r"huggingface\.co/(?:collections|organizations|settings)/", re.I)
 
 # A DOI, from a doi.org URL or a bare "10.xxxx/..." token.
@@ -76,6 +74,7 @@ _ARXIV_RE = re.compile(
 def _arxiv_to_doi(arxiv_id: str) -> str:
     """'2611.27517' -> '10.48550/arXiv.2611.27517' (DataCite's arXiv DOI prefix)."""
     return f"10.48550/arXiv.{arxiv_id}"
+
 
 # Shields.io / badge URLs that encode a package name.
 _BADGE_PYPI_RE = re.compile(r"pypi/[a-z]+/([A-Za-z0-9._-]+)", re.I)
@@ -122,7 +121,7 @@ def scan_text(text: str) -> Discovered:
     for m in _HF_RE.finditer(text):
         # Skip if this match sits inside a rejected path (collections/org page).
         start = m.start()
-        window = text[max(0, start - 20): start + 1]
+        window = text[max(0, start - 20) : start + 1]
         if _HF_REJECT.search(window + m.group(0)):
             continue
         ref = m.group(1).rstrip("/").rstrip(").,")
@@ -191,7 +190,7 @@ def parse_cran_description(text: str) -> str | None:
     """CRAN/Bioconductor package name from the DESCRIPTION file (`Package: ...`)."""
     if not text:
         return None
-    m = re.search(r'(?mi)^\s*Package:\s*([A-Za-z0-9._-]+)', text)
+    m = re.search(r"(?mi)^\s*Package:\s*([A-Za-z0-9._-]+)", text)
     return _clean(m.group(1)) if m else None
 
 
@@ -223,7 +222,7 @@ def _scan_bare_dois(text: str) -> list[str]:
 MANIFEST_PARSERS: dict[str, tuple[str, object]] = {
     "pyproject.toml": ("pypi", parse_pyproject),
     "setup.py": ("pypi", parse_setup_py),
-    "setup.cfg": ("pypi", parse_pyproject),   # [metadata] name = ... matches the same regex
+    "setup.cfg": ("pypi", parse_pyproject),  # [metadata] name = ... matches the same regex
     "package.json": ("npm", parse_package_json),
     "meta.yaml": ("conda", parse_conda_meta),
     "description": ("cran", parse_cran_description),  # R's DESCRIPTION (case-insensitive match)

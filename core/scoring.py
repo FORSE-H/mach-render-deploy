@@ -117,9 +117,14 @@ def repo_health(entry: Entry, *, now: datetime | None = None) -> RepoHealth | No
         status = "Stale"
 
     # Corroborating "serious codebase" signals (descriptive, not score-changing).
-    marks = [name for name, key in (("tests", "has_tests"), ("CI", "has_ci"), ("releases", "has_releases"))
-             if _truthy(f.get(key))]
-    recency = (f"last commit ~{round(months)} mo ago" if months >= 1 else "committed within the last month")
+    marks = [
+        name
+        for name, key in (("tests", "has_tests"), ("CI", "has_ci"), ("releases", "has_releases"))
+        if _truthy(f.get(key))
+    ]
+    recency = (
+        f"last commit ~{round(months)} mo ago" if months >= 1 else "committed within the last month"
+    )
     if marks:
         detail = f"{recency}; has {', '.join(marks)}"
     else:
@@ -137,8 +142,12 @@ def health_fields(entry: Entry, *, now: datetime | None = None) -> list[Harveste
 
     def fld(name: str, value: str) -> HarvestedField:
         return HarvestedField(
-            field_name=name, value=value, source_id=HEALTH_SOURCE_ID,
-            raw_value="", harvested_at=now, fetch_status="ok",
+            field_name=name,
+            value=value,
+            source_id=HEALTH_SOURCE_ID,
+            raw_value="",
+            harvested_at=now,
+            fetch_status="ok",
         )
 
     return [fld("repo_health", h.status), fld("repo_health_reason", h.reason)]

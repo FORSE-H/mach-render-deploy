@@ -20,9 +20,7 @@ from typing import Any, Protocol
 from adapters.github_client import detect_spdx_from_text
 from core.facts import HarvestedField
 
-_CODEBERG_HOST_RE = re.compile(
-    r"codeberg\.org[/:]+([^/]+)/([^/#?]+?)(?:\.git)?/?$", re.IGNORECASE
-)
+_CODEBERG_HOST_RE = re.compile(r"codeberg\.org[/:]+([^/]+)/([^/#?]+?)(?:\.git)?/?$", re.IGNORECASE)
 _API_BASE = "https://codeberg.org/api/v1"
 _NO_SPDX = {None, "", "NOASSERTION", "NONE"}
 
@@ -64,8 +62,12 @@ class CodebergClient:
 
         def extra(name: str, value: Any) -> HarvestedField:
             return HarvestedField(
-                field_name=name, value=None if value is None else str(value),
-                source_id=self.source_id, raw_value="", harvested_at=now, fetch_status="ok",
+                field_name=name,
+                value=None if value is None else str(value),
+                source_id=self.source_id,
+                raw_value="",
+                harvested_at=now,
+                fetch_status="ok",
             )
 
         langs = self._language_breakdown(owner, repo)
@@ -87,7 +89,9 @@ class CodebergClient:
                 if lic_field is not None:
                     fields = [
                         replace(f, value=detected, source_id="codeberg_api+license_text")
-                        if f.field_name == "license" else f for f in fields
+                        if f.field_name == "license"
+                        else f
+                        for f in fields
                     ]
                 else:
                     fields.append(extra("license", detected))
@@ -97,12 +101,16 @@ class CodebergClient:
         body = self._get_json(f"{_API_BASE}/repos/{owner}/{repo}/languages")
         if not isinstance(body, dict) or not body:
             return None
-        total = sum(v for v in body.values() if isinstance(v, int))
+        # Only integer byte-counts are usable; guard against an unexpected shape
+        # (a non-int value would crash the sort comparing bool/str to int).
+        counts = {k: v for k, v in body.items() if isinstance(v, int)}
+        total = sum(counts.values())
         if total <= 0:
             return None
-        pairs = sorted(body.items(), key=lambda kv: kv[1], reverse=True)
-        out = ",".join(f"{lang}:{round(100 * n / total)}" for lang, n in pairs
-                       if round(100 * n / total) >= 1)
+        pairs = sorted(counts.items(), key=lambda kv: kv[1], reverse=True)
+        out = ",".join(
+            f"{lang}:{round(100 * n / total)}" for lang, n in pairs if round(100 * n / total) >= 1
+        )
         return out or None
 
     def _code_health(self, owner: str, repo: str) -> dict[str, str]:
@@ -115,7 +123,9 @@ class CodebergClient:
                 or any(p.startswith("test_") or p.endswith("_test.py") for p in names)
             )
             out["has_ci"] = str(
-                ".woodpecker.yml" in names or ".gitea" in names or ".github" in names
+                ".woodpecker.yml" in names
+                or ".gitea" in names
+                or ".github" in names
                 or ".gitlab-ci.yml" in names
                 or any(p.startswith(".woodpecker") for p in names)
             )
@@ -128,12 +138,12 @@ class CodebergClient:
             out["has_releases"] = str(len(releases) > 0)
         return out
 
-    def _detect_license_from_file(self, owner: str, repo: str, payload: dict[str, Any]) -> str | None:
+    def _detect_license_from_file(
+        self, owner: str, repo: str, payload: dict[str, Any]
+    ) -> str | None:
         branch = payload.get("default_branch") or "main"
         for fname in ("LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING"):
-            body = self._get_json(
-                f"{_API_BASE}/repos/{owner}/{repo}/contents/{fname}?ref={branch}"
-            )
+            body = self._get_json(f"{_API_BASE}/repos/{owner}/{repo}/contents/{fname}?ref={branch}")
             if not isinstance(body, dict):
                 continue
             content = body.get("content") or ""
@@ -170,8 +180,12 @@ class CodebergClient:
 
         def field(name: str, value: Any) -> HarvestedField:
             return HarvestedField(
-                field_name=name, value=None if value is None else str(value),
-                source_id=self.source_id, raw_value=raw, harvested_at=now, fetch_status="ok",
+                field_name=name,
+                value=None if value is None else str(value),
+                source_id=self.source_id,
+                raw_value=raw,
+                harvested_at=now,
+                fetch_status="ok",
             )
 
         # Gitea exposes a plain SPDX string in `license` or under `internal_tracker`? No:

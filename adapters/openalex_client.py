@@ -45,7 +45,7 @@ def _normalise_doi(doi: str) -> str:
     d = (doi or "").strip()
     for p in ("https://doi.org/", "http://doi.org/", "doi.org/", "https://dx.doi.org/"):
         if d.lower().startswith(p):
-            d = d[len(p):]
+            d = d[len(p) :]
             break
     return d.strip().rstrip("/.")
 
@@ -87,7 +87,8 @@ class OpenAlexClient:
 
         raw = json.dumps(
             {k: body.get(k) for k in ("id", "doi", "cited_by_count", "publication_year", "type")},
-            separators=(",", ":"), default=str,
+            separators=(",", ":"),
+            default=str,
         )
 
         def fld(name: str, value: Any) -> HarvestedField:
@@ -113,7 +114,9 @@ class OpenAlexClient:
             fld("openalex_id", body.get("id")),
         ]
 
-    def _status(self, field: str, status: str, note: str, now: datetime, doi: str) -> HarvestedField:
+    def _status(
+        self, field: str, status: str, note: str, now: datetime, doi: str
+    ) -> HarvestedField:
         return HarvestedField(
             field_name=field,
             value=None,
