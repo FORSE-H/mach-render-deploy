@@ -1,16 +1,21 @@
 # MACH Catalog API — Render deploy
 
 Combined REST + MCP server for **MACH — Machine-Actionable Catalog for Healthcare**.
-The DuckDB catalogue (206 entries, with embeddings) is baked into the image, so
-the service serves immediately on wake — no boot-time harvest.
+The DuckDB catalogue (with embeddings) is baked into the image, so the service
+serves immediately on wake — no boot-time harvest.
+
+**Live:** <https://mach-render-deploy.onrender.com> · MCP endpoint
+<https://mach-render-deploy.onrender.com/mcp>
 
 ## Deploy to Render
 
 1. Push this folder to a GitHub repo (see below).
 2. On render.com → **New → Web Service** → connect that repo.
 3. Render auto-detects `render.yaml` (free plan, Docker). Create the service.
-4. It builds the image and goes live at `https://mach-catalog.onrender.com`
-   (or whatever name Render assigns).
+4. It builds the image and goes live at `https://<service-name>.onrender.com`
+   — the name Render assigns to the service. The current deployment is
+   **`mach-render-deploy`**, so its live URL is
+   `https://mach-render-deploy.onrender.com`.
 
 The free plan sleeps after ~15 min idle; the next request wakes it (~50s).
 
@@ -56,8 +61,12 @@ here or if `edges/` is overwritten by a sync.
 Connect an MCP client (Claude Desktop, Cursor):
 
 ```json
-{ "mcpServers": { "mach": { "url": "https://<your-service>.onrender.com/mcp" } } }
+{ "mcpServers": { "mach": { "url": "https://mach-render-deploy.onrender.com/mcp" } } }
 ```
+
+The endpoint is POST-only (JSON-RPC); opening it in a browser shows "Method Not
+Allowed" — that is expected. No auth: the catalogue is public, read-only open data.
+See `examples/` in the public `FORSE-H/MACH` repo for a Colab/Jupyter quickstart.
 
 ## Refreshing the catalogue
 
