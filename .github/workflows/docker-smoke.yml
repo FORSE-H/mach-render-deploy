@@ -77,6 +77,31 @@ jobs:
           fi
           echo "Smoke test passed: image builds, boots, and serves $entries entries."
 
+      - name: Smoke-test the MCP endpoint (/mcp tools/list)
+        # /readyz proves REST booted; this proves the MCP sub-app mounted and its
+        # session manager started (a broken lifespan or wrong transport would 503
+        # /mcp while /readyz stays green). POST a JSON-RPC tools/list and assert the
+        # five tools come back.
+        run: |
+          set -euo pipefail
+          resp=$(curl -sS -X POST http://localhost:10000/mcp \
+            -H 'Content-Type: application/json' \
+            -H 'Accept: application/json, text/event-stream' \
+            -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}')
+          echo "----- /mcp tools/list -----"; echo "$resp"; echo
+          # The response is SSE-framed ("data: {json}") or plain JSON. Keep the last
+          # "data:" line (strip the prefix), else the raw body, then parse the names.
+          payload=$(printf '%s\n' "$resp" | sed -n 's/^data: //p' | tail -n1)
+          [ -n "$payload" ] || payload="$resp"
+          names=$(printf '%s' "$payload" | python -c "import sys,json; d=json.load(sys.stdin); print(','.join(sorted(t['name'] for t in d['result']['tools'])))")
+          echo "MCP tools: $names"
+          expected='explain_scoring,get_entry,get_history,list_entries,search_catalog'
+          if [ "$names" != "$expected" ]; then
+            echo "::error::MCP tool surface wrong. got [$names] expected [$expected]"
+            exit 1
+          fi
+          echo "MCP smoke test passed: /mcp serves all five tools."
+
       - name: Stop the container
         if: always()
         run: docker rm -f mach-ci || true
