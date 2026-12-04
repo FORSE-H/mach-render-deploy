@@ -55,9 +55,27 @@ jobs:
       - name: Install dependencies
         run: uv sync --frozen --no-dev
 
+      - name: Download the previous catalogue DB (for change-history carry-forward)
+        # The served catalog-db asset from the last publish is the prior DB: ingest
+        # seeds its facts + change-history into the fresh build so deviations
+        # accumulate across harvests instead of resetting every run. First-ever run
+        # (no release yet) leaves no prior.duckdb and ingest just builds fresh.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view catalog-db >/dev/null 2>&1; then
+            gh release download catalog-db -p mach.duckdb -O data/prior.duckdb --clobber
+            echo "Prior DB downloaded: $(wc -c < data/prior.duckdb) bytes"
+          else
+            echo "No catalog-db release yet — first run, building fresh (no carry-forward)."
+          fi
+
       - name: Harvest signals into a fresh DuckDB
         # --no-embed: the served DB keeps its embeddings; signals export needs none.
-        run: uv run python ingest.py --seeds data/seeds.csv --db data/mach.duckdb --no-embed
+        # --prior-db carries change-history forward (a missing file fails open to fresh).
+        run: |
+          uv run python ingest.py --seeds data/seeds.csv --db data/mach.duckdb \
+            --no-embed --prior-db data/prior.duckdb
 
       - name: Export signals.json
         run: uv run python scripts/export_signals.py --db data/mach.duckdb --out data/signals.json
@@ -122,7 +140,10 @@ jobs:
       # The served DB needs embeddings for /search, so this is a SEPARATE build
       # from the --no-embed signals harvest above, into a distinct path.
       - name: Build the served DuckDB (with embeddings)
-        run: uv run python ingest.py --seeds data/seeds.csv --db data/mach.served.duckdb
+        # Same prior DB (the current asset) so the served build carries history too.
+        run: |
+          uv run python ingest.py --seeds data/seeds.csv --db data/mach.served.duckdb \
+            --prior-db data/prior.duckdb
 
       - name: Validate the served DuckDB BEFORE publishing
         # GATE (non-negotiable): a bad harvest must never become "latest".
