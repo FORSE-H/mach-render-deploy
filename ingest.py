@@ -35,6 +35,27 @@ _DEFAULT_SEEDS = _ROOT / "data" / "seeds.csv"
 _DEFAULT_DB = _ROOT / "data" / "mach.duckdb"
 
 
+def select_seeds(seeds: list[Seed], ids: list[str]) -> list[Seed]:
+    """Return only the seeds whose identifier is in `ids`, preserving CSV order.
+
+    Fails loud (ValueError) if any requested id is not in the seed list, so a
+    typo never silently builds a smaller catalogue. Pure (no store/network), so
+    it is unit-tested without DuckDB.
+
+    Note on semantics: ingest always builds a FRESH database (see `_build_to`),
+    so a filtered run produces a DB containing ONLY the requested entries. That
+    is intended for a DEV/TEST build to a throwaway --db path — never the served
+    DB. `main` enforces that by refusing --ids against the canonical DB path
+    unless explicitly allowed."""
+    wanted = [i.strip() for i in ids if i.strip()]
+    known = {s.identifier for s in seeds}
+    missing = [i for i in wanted if i not in known]
+    if missing:
+        raise ValueError(f"--ids: unknown identifier(s) not in seeds: {', '.join(sorted(missing))}")
+    wanted_set = set(wanted)
+    return [s for s in seeds if s.identifier in wanted_set]
+
+
 def build_catalog(
     store: DuckDbStore,
     seeds: list[Seed],
@@ -115,7 +136,29 @@ def main() -> None:
     parser.add_argument(
         "--repo-only", action="store_true", help="GitHub only (skip PyPI/HuggingFace)"
     )
+    parser.add_argument(
+        "--ids",
+        default="",
+        help="Comma-separated seed identifiers to harvest a SUBSET (dev/test). "
+        "Builds a fresh DB with ONLY these entries, so it must target a "
+        "throwaway --db path, not the canonical one (use --allow-partial-db "
+        "to override).",
+    )
+    parser.add_argument(
+        "--allow-partial-db",
+        action="store_true",
+        help="Permit --ids to write the canonical DB path (normally refused, "
+        "since a filtered fresh build would drop every other entry).",
+    )
     args = parser.parse_args()
+
+    ids = [i for i in args.ids.split(",") if i.strip()] if args.ids else []
+    if ids and args.db == _DEFAULT_DB and not args.allow_partial_db:
+        parser.error(
+            "--ids builds a partial (subset-only) database; refusing to write the "
+            f"canonical DB {args.db}. Point --db at a throwaway path for a targeted "
+            "dev/test run, or pass --allow-partial-db if you really mean to."
+        )
 
     import httpx
 
@@ -140,6 +183,8 @@ def main() -> None:
     from core.harvest import DiscoveryEnrichedSource, MultiForgeSource
 
     seeds = read_seeds_csv(args.seeds)
+    if ids:
+        seeds = select_seeds(seeds, ids)  # raises on an unknown id (fail loud)
     with httpx.Client(follow_redirects=True) as http:
         # One source routes each repo URL to the forge that recognises its host.
         # The GitHub token (if any) is only sent to GitHub; the others are read
@@ -172,7 +217,11 @@ def main() -> None:
 
     embed_note = "no embeddings" if args.no_embed else "with embeddings"
     src_note = "github" if args.repo_only else "github+pypi+hf"
-    print(f"Built {args.db}: {len(seeds)} seeds, {fields} fields from {src_note} ({embed_note}).")
+    scope = f"targeted subset: {', '.join(ids)}" if ids else "all seeds"
+    print(
+        f"Built {args.db}: {len(seeds)} seeds ({scope}), {fields} fields "
+        f"from {src_note} ({embed_note})."
+    )
 
 
 if __name__ == "__main__":

@@ -64,8 +64,12 @@ class BitbucketClient:
 
         def extra(name: str, value: Any) -> HarvestedField:
             return HarvestedField(
-                field_name=name, value=None if value is None else str(value),
-                source_id=self.source_id, raw_value="", harvested_at=now, fetch_status="ok",
+                field_name=name,
+                value=None if value is None else str(value),
+                source_id=self.source_id,
+                raw_value="",
+                harvested_at=now,
+                fetch_status="ok",
             )
 
         # Bitbucket reports a single primary language on the repo payload; there is
@@ -99,7 +103,9 @@ class BitbucketClient:
         # Bitbucket has no releases concept; tags are the closest, but keep it honest.
         return out
 
-    def _detect_license_from_file(self, workspace: str, repo: str, payload: dict[str, Any]) -> str | None:
+    def _detect_license_from_file(
+        self, workspace: str, repo: str, payload: dict[str, Any]
+    ) -> str | None:
         branch = (payload.get("mainbranch") or {}).get("name") or "main"
         for fname in ("LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING"):
             # The src endpoint returns the raw file body (not base64-wrapped JSON).
@@ -159,8 +165,12 @@ class BitbucketClient:
 
         def field(name: str, value: Any) -> HarvestedField:
             return HarvestedField(
-                field_name=name, value=None if value is None else str(value),
-                source_id=self.source_id, raw_value=raw, harvested_at=now, fetch_status="ok",
+                field_name=name,
+                value=None if value is None else str(value),
+                source_id=self.source_id,
+                raw_value=raw,
+                harvested_at=now,
+                fetch_status="ok",
             )
 
         lang = payload.get("language")

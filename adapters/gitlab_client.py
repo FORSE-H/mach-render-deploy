@@ -87,8 +87,12 @@ class GitLabClient:
 
         def extra(name: str, value: Any) -> HarvestedField:
             return HarvestedField(
-                field_name=name, value=None if value is None else str(value),
-                source_id=self.source_id, raw_value="", harvested_at=now, fetch_status="ok",
+                field_name=name,
+                value=None if value is None else str(value),
+                source_id=self.source_id,
+                raw_value="",
+                harvested_at=now,
+                fetch_status="ok",
             )
 
         # Language breakdown (GitLab returns {lang: percent} already).
@@ -114,15 +118,21 @@ class GitLabClient:
                 if licence_field is not None:
                     fields = [
                         replace(f, value=detected, source_id="gitlab_api+license_text")
-                        if f.field_name == "license" else f
+                        if f.field_name == "license"
+                        else f
                         for f in fields
                     ]
                 else:
-                    fields.append(HarvestedField(
-                        field_name="license", value=detected,
-                        source_id="gitlab_api+license_text", raw_value="",
-                        harvested_at=now, fetch_status="ok",
-                    ))
+                    fields.append(
+                        HarvestedField(
+                            field_name="license",
+                            value=detected,
+                            source_id="gitlab_api+license_text",
+                            raw_value="",
+                            harvested_at=now,
+                            fetch_status="ok",
+                        )
+                    )
 
         return fields
 
@@ -134,7 +144,8 @@ class GitLabClient:
             return None
         pairs = sorted(
             ((lang, pct) for lang, pct in body.items() if isinstance(pct, (int, float))),
-            key=lambda kv: kv[1], reverse=True,
+            key=lambda kv: kv[1],
+            reverse=True,
         )
         out = ",".join(f"{lang}:{round(pct)}" for lang, pct in pairs if round(pct) >= 1)
         return out or None
@@ -152,7 +163,8 @@ class GitLabClient:
             )
             # GitLab CI is a file at the repo root.
             out["has_ci"] = str(
-                ".gitlab-ci.yml" in names or ".github" in names
+                ".gitlab-ci.yml" in names
+                or ".github" in names
                 or any(p in names for p in (".travis.yml", "azure-pipelines.yml", ".circleci"))
             )
             out["has_docs"] = str(
@@ -170,8 +182,9 @@ class GitLabClient:
         branch = payload.get("default_branch") or "main"
         for fname in ("LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING"):
             enc_file = quote(fname, safe="")
+            enc_branch = quote(branch, safe="")
             body = self._get_json(
-                f"{_API_BASE}/projects/{enc_path}/repository/files/{enc_file}?ref={quote(branch, safe='')}"
+                f"{_API_BASE}/projects/{enc_path}/repository/files/{enc_file}?ref={enc_branch}"
             )
             if not isinstance(body, dict):
                 continue

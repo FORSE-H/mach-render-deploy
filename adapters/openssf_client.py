@@ -32,7 +32,13 @@ _API = "https://api.securityscorecards.dev/projects/github.com/{owner}/{repo}"
 _GITHUB_RE = re.compile(r"github\.com[/:]+([^/]+)/([^/#?]+?)(?:\.git)?/?$", re.I)
 
 # The checks most useful to surface as individual signals (the rest are in raw_value).
-_KEY_CHECKS = {"Vulnerabilities", "Maintained", "Code-Review", "Security-Policy", "Dangerous-Workflow"}
+_KEY_CHECKS = {
+    "Vulnerabilities",
+    "Maintained",
+    "Code-Review",
+    "Security-Policy",
+    "Dangerous-Workflow",
+}
 
 
 class HttpClient(Protocol):
@@ -60,7 +66,9 @@ class OpenSSFClient:
         now = datetime.now(timezone.utc)
         gh = parse_github(code_repository)
         if gh is None:
-            return [self._status("ssf_score", "not_found", "not a GitHub repo", now, code_repository)]
+            return [
+                self._status("ssf_score", "not_found", "not a GitHub repo", now, code_repository)
+            ]
         owner, repo = gh
 
         try:
@@ -73,11 +81,17 @@ class OpenSSFClient:
             return [self._status("ssf_score", "error", str(exc)[:120], now, f"{owner}/{repo}")]
 
         if resp.status_code == 404:
-            return [self._status("ssf_score", "not_found", "not in Scorecard DB", now, f"{owner}/{repo}")]
+            return [
+                self._status(
+                    "ssf_score", "not_found", "not in Scorecard DB", now, f"{owner}/{repo}"
+                )
+            ]
         if resp.status_code == 429:
             return [self._status("ssf_score", "rate_limited", "429", now, f"{owner}/{repo}")]
         if resp.status_code != 200:
-            return [self._status("ssf_score", "error", str(resp.status_code), now, f"{owner}/{repo}")]
+            return [
+                self._status("ssf_score", "error", str(resp.status_code), now, f"{owner}/{repo}")
+            ]
 
         try:
             body = resp.json()
@@ -90,7 +104,8 @@ class OpenSSFClient:
         by_check = {c.get("name"): c.get("score") for c in checks if isinstance(c, dict)}
         raw = json.dumps(
             {"score": body.get("score"), "date": body.get("date"), "checks": by_check},
-            separators=(",", ":"), default=str,
+            separators=(",", ":"),
+            default=str,
         )[:3000]
 
         def fld(name: str, value: Any) -> HarvestedField:
@@ -110,7 +125,9 @@ class OpenSSFClient:
                 fields.append(fld(key, by_check[name]))
         return fields
 
-    def _status(self, field: str, status: str, note: str, now: datetime, who: str) -> HarvestedField:
+    def _status(
+        self, field: str, status: str, note: str, now: datetime, who: str
+    ) -> HarvestedField:
         return HarvestedField(
             field_name=field,
             value=None,

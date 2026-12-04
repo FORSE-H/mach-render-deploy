@@ -82,7 +82,11 @@ class CondaClient(_BaseRegistry):
         if resp is None:
             return [_status(self.source_id, self.field_name, "error", "network", name)]
         if resp.status_code == 404:
-            return [_status(self.source_id, self.field_name, "not_found", "no conda-forge package", name)]
+            return [
+                _status(
+                    self.source_id, self.field_name, "not_found", "no conda-forge package", name
+                )
+            ]
         if resp.status_code == 429:
             return [_status(self.source_id, self.field_name, "rate_limited", "429", name)]
         if resp.status_code != 200:

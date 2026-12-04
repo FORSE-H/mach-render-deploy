@@ -103,9 +103,7 @@ class PyPIClient:
         body = resp.json()
         data = body.get("data", {}) if isinstance(body, dict) else {}
         monthly = data.get("last_month")
-        raw = json.dumps(
-            {"stats": body, "ownership": note}, separators=(",", ":"), default=str
-        )
+        raw = json.dumps({"stats": body, "ownership": note}, separators=(",", ":"), default=str)
         return [
             HarvestedField(
                 field_name="pypi_downloads",

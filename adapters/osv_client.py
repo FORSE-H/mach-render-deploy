@@ -24,7 +24,9 @@ _API = "https://api.osv.dev/v1/query"
 
 
 class HttpClient(Protocol):
-    def post(self, url: str, *, json: Any, headers: dict[str, str], timeout: float) -> "HttpResponse": ...
+    def post(
+        self, url: str, *, json: Any, headers: dict[str, str], timeout: float
+    ) -> "HttpResponse": ...
 
 
 class HttpResponse(Protocol):
@@ -69,8 +71,10 @@ class OSVClient:
                 field_name="osv_known_vulns",
                 value=str(count),
                 source_id=self.source_id,
-                raw_value=json.dumps({"package": name, "ecosystem": ecosystem, "sample_ids": ids},
-                                     separators=(",", ":")),
+                raw_value=json.dumps(
+                    {"package": name, "ecosystem": ecosystem, "sample_ids": ids},
+                    separators=(",", ":"),
+                ),
                 harvested_at=now,
                 fetch_status="ok",
             )
