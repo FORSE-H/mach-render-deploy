@@ -72,10 +72,21 @@ jobs:
 
       - name: Harvest signals into a fresh DuckDB
         # --no-embed: the served DB keeps its embeddings; signals export needs none.
-        # --prior-db carries change-history forward (a missing file fails open to fresh).
+        # --prior-db carries change-history forward, but it only exists once the
+        # ingest.py that supports it has been vendored from backend. Pass it ONLY
+        # when this ingest.py actually accepts it, so this workflow never breaks on
+        # an older ingest.py (the change-history carry-forward just waits for the
+        # vendor sync). PRIOR_DB_FLAG is reused by the served build below.
         run: |
+          if uv run python ingest.py --help 2>/dev/null | grep -q -- "--prior-db"; then
+            echo "PRIOR_DB_FLAG=--prior-db data/prior.duckdb" >> "$GITHUB_ENV"
+            echo "ingest.py supports --prior-db — carry-forward enabled."
+          else
+            echo "PRIOR_DB_FLAG=" >> "$GITHUB_ENV"
+            echo "::warning::ingest.py has no --prior-db yet (vendor sync pending) — harvesting without carry-forward this run."
+          fi
           uv run python ingest.py --seeds data/seeds.csv --db data/mach.duckdb \
-            --no-embed --prior-db data/prior.duckdb
+            --no-embed $PRIOR_DB_FLAG
 
       - name: Export signals.json
         run: uv run python scripts/export_signals.py --db data/mach.duckdb --out data/signals.json
@@ -141,9 +152,11 @@ jobs:
       # from the --no-embed signals harvest above, into a distinct path.
       - name: Build the served DuckDB (with embeddings)
         # Same prior DB (the current asset) so the served build carries history too.
+        # Reuses PRIOR_DB_FLAG from the harvest step: empty when ingest.py doesn't
+        # yet support --prior-db, so this never breaks on an older vendored ingest.
         run: |
           uv run python ingest.py --seeds data/seeds.csv --db data/mach.served.duckdb \
-            --prior-db data/prior.duckdb
+            $PRIOR_DB_FLAG
 
       - name: Validate the served DuckDB BEFORE publishing
         # GATE (non-negotiable): a bad harvest must never become "latest".
