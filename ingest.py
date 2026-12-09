@@ -61,14 +61,23 @@ def build_catalog(
     seeds: list[Seed],
     sources: list[SignalSource],
     embedder: Embedder | None = None,
+    prior_db: Path | None = None,
 ) -> int:
     """Populate a store from seeds: sources, seeds, harvested facts+lineage, and
     (if an embedder is given) one search embedding per entry.
 
     `sources` is the list of signal sources to harvest from (GitHub, PyPI, HF,
     ...); each seed is enriched by all of them. Returns total fields written.
+
+    `prior_db`, if given, is the previous build's DB: its facts + change-history
+    are seeded in first, so write_fields diffs against real previous values and
+    the change-history accumulates across runs instead of resetting every build.
     """
     store.create_schema()
+    if prior_db is not None:
+        carried = store.seed_prior_state(prior_db)
+        if carried:
+            print(f"  carried forward {carried} change-history rows from {prior_db}")
     store.upsert_sources(SOURCES)
     store.upsert_seeds(seeds)
     fields = sum(harvest_seed_from_sources(seed, sources, store) for seed in seeds)
@@ -112,14 +121,24 @@ def _build_to(
     seeds: list[Seed],
     sources: list[SignalSource],
     embedder: Embedder | None = None,
+    prior_db: Path | None = None,
 ) -> int:
-    """Build into a fresh temp file beside db_path, then swap it into place."""
+    """Build into a fresh temp file beside db_path, then swap it into place.
+
+    `prior_db` (the previous build's DB) seeds change-history + prior facts into
+    the fresh build, so deviations accumulate across runs. Defaults to db_path
+    itself when it exists, so a local re-run carries its own history forward with
+    no extra flags; pass an explicit path (e.g. a downloaded release asset) in CI.
+    """
     tmp_path = db_path.with_suffix(db_path.suffix + ".build")
     tmp_path.unlink(missing_ok=True)
 
+    if prior_db is None and db_path.exists():
+        prior_db = db_path  # carry the DB we're about to replace
+
     store = DuckDbStore.open(tmp_path)
     try:
-        fields = build_catalog(store, seeds, sources, embedder)
+        fields = build_catalog(store, seeds, sources, embedder, prior_db=prior_db)
     finally:
         store.close()
 
@@ -149,6 +168,15 @@ def main() -> None:
         action="store_true",
         help="Permit --ids to write the canonical DB path (normally refused, "
         "since a filtered fresh build would drop every other entry).",
+    )
+    parser.add_argument(
+        "--prior-db",
+        type=Path,
+        default=None,
+        help="Previous build's DB to carry change-history + prior facts from, so "
+        "deviations accumulate across runs. Defaults to --db itself when it "
+        "exists; in CI (DB off Git) point this at the downloaded release asset. "
+        "Fails open: a missing/corrupt prior DB just builds fresh.",
     )
     args = parser.parse_args()
 
@@ -213,7 +241,7 @@ def main() -> None:
                 PyPIClient(http),
                 HuggingFaceClient(http),
             ]
-        fields = _build_to(args.db, seeds, sources, embedder)
+        fields = _build_to(args.db, seeds, sources, embedder, prior_db=args.prior_db)
 
     embed_note = "no embeddings" if args.no_embed else "with embeddings"
     src_note = "github" if args.repo_only else "github+pypi+hf"

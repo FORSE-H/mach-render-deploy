@@ -19,10 +19,23 @@ from pathlib import Path
 import duckdb
 
 from core.embedding import EMBEDDING_DIM
-from core.facts import HarvestedField
+from core.facts import HarvestedField, is_history_tracked
 from core.schema import SCHEMA_STATEMENTS, SCHEMA_VERSION
 from core.seeds import Seed
 from core.sources import MetadataSource
+
+
+def _norm(value: str | None) -> str | None:
+    """Normalise a stored value before diffing for change-history, so a cosmetic
+    difference (surrounding whitespace, or a comma-list whose order changed
+    upstream) is not recorded as a real deviation. A plain scalar is just trimmed;
+    a comma-separated list is trimmed and sorted."""
+    if value is None:
+        return None
+    v = value.strip()
+    if "," in v:
+        return ",".join(sorted(part.strip() for part in v.split(",") if part.strip()))
+    return v
 
 
 class SchemaVersionError(RuntimeError):
@@ -130,37 +143,50 @@ class DuckDbStore:
         self._con.execute("BEGIN TRANSACTION")
         try:
             for f in fields:
-                # Append to history only when the value actually changed (or is new),
-                # capturing previous→new with its source and time.
                 prev = self._con.execute(
                     "SELECT value FROM entry_facts WHERE identifier = ? AND field_name = ?",
                     [identifier, f.field_name],
                 ).fetchone()
                 prev_value = prev[0] if prev is not None else None
-                if prev is None or prev_value != f.value:
+
+                # Transient failure (rate_limited / error): don't trust this as the
+                # new value and don't wipe the last good one. Carry the prior value
+                # forward (leave entry_facts untouched) and record only the fetch
+                # attempt in provenance — never as a change in history.
+                transient = f.fetch_status in ("rate_limited", "error")
+
+                if not transient:
+                    # Record a change only on a real transition AND only for fields
+                    # worth a change log (not high-churn counters like stars/downloads).
+                    changed = prev is None or _norm(prev_value) != _norm(f.value)
+                    if changed and is_history_tracked(f.field_name):
+                        self._con.execute(
+                            """
+                            INSERT OR REPLACE INTO fact_history
+                                (identifier, field_name, value,
+                                 previous_value, source_id, changed_at)
+                            VALUES (?, ?, ?, ?, ?, ?)
+                            """,
+                            [
+                                identifier,
+                                f.field_name,
+                                f.value,
+                                prev_value,
+                                f.source_id,
+                                f.harvested_at,
+                            ],
+                        )
                     self._con.execute(
                         """
-                        INSERT OR REPLACE INTO fact_history
-                            (identifier, field_name, value, previous_value, source_id, changed_at)
-                        VALUES (?, ?, ?, ?, ?, ?)
+                        INSERT OR REPLACE INTO entry_facts
+                            (identifier, field_name, value, harvested_at)
+                        VALUES (?, ?, ?, ?)
                         """,
-                        [
-                            identifier,
-                            f.field_name,
-                            f.value,
-                            prev_value,
-                            f.source_id,
-                            f.harvested_at,
-                        ],
+                        [identifier, f.field_name, f.value, f.harvested_at],
                     )
-                self._con.execute(
-                    """
-                    INSERT OR REPLACE INTO entry_facts
-                        (identifier, field_name, value, harvested_at)
-                    VALUES (?, ?, ?, ?)
-                    """,
-                    [identifier, f.field_name, f.value, f.harvested_at],
-                )
+
+                # Provenance always records the fetch — including a transient failure,
+                # so the attempt is auditable even when the value was carried forward.
                 self._con.execute(
                     """
                     INSERT OR REPLACE INTO field_provenance
@@ -181,6 +207,50 @@ class DuckDbStore:
             raise
         self._con.execute("COMMIT")
         return len(fields)
+
+    def seed_prior_state(self, prior_db_path: str | Path) -> int:
+        """Seed this fresh DB with the previous build's facts + history, so the
+        next harvest diffs against REAL previous values and the change-history
+        accumulates across runs instead of resetting every build.
+
+        Copies entry_facts, fact_history and field_provenance from the prior DB
+        (read-only). Returns the number of fact_history rows carried over. Fails
+        open: any problem reading the prior DB (missing, corrupt, old schema) is
+        swallowed with a warning and the build simply starts fresh — carry-forward
+        is an enhancement, never a reason to crash a harvest.
+        """
+        prior_db_path = Path(prior_db_path)
+        if not prior_db_path.exists():
+            return 0
+        # DuckDB's ATTACH takes a string literal for the path (not a bind
+        # parameter), so quote it safely. The path is an internal file, not user
+        # input; single-quote escaping is sufficient.
+        literal = str(prior_db_path).replace("'", "''")
+        try:
+            self._con.execute(f"ATTACH '{literal}' AS prior (READ_ONLY)")
+        except Exception as exc:  # noqa: BLE001 — carry-forward must never crash a build
+            print(f"WARNING: could not attach prior DB {prior_db_path}: {exc}; building fresh")
+            return 0
+        carried = 0
+        try:
+            # Copy each table if it exists in the prior DB. entry_facts holds the
+            # previous values write_fields diffs against; fact_history is the
+            # record that must survive the atomic swap; provenance for completeness.
+            for table in ("entry_facts", "fact_history", "field_provenance"):
+                try:
+                    self._con.execute(f"INSERT INTO {table} SELECT * FROM prior.{table}")
+                    if table == "fact_history":
+                        carried = self._con.execute("SELECT count(*) FROM fact_history").fetchone()[
+                            0
+                        ]
+                except Exception as exc:  # noqa: BLE001
+                    print(f"WARNING: could not carry {table} from prior DB: {exc}")
+        finally:
+            try:
+                self._con.execute("DETACH prior")
+            except Exception:  # noqa: BLE001
+                pass
+        return carried
 
     def write_embedding(self, identifier: str, embedded_text: str, embedding: list[float]) -> None:
         self._con.execute(
