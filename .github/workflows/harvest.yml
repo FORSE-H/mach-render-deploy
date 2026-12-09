@@ -118,6 +118,41 @@ jobs:
           echo "Failed to push signals.json after 5 attempts." >&2
           exit 1
 
+      - name: Checkpoint the MCP usage tally
+        # The served container counts MCP tool calls in memory only (core/usage.py).
+        # Render's free tier rebuilds the filesystem from the image on each deploy,
+        # and the catalogue DuckDB is opened READ-ONLY and atomically replaced by
+        # this very harvest, so neither can hold the counts. This folds the live
+        # /stats reading into a committed file, so totals survive redeploys.
+        #
+        # ORDER MATTERS: this runs BEFORE the DB-publish step below, because that
+        # step fires the Render deploy hook, which replaces the container and
+        # resets the in-memory tally. Capturing afterwards would lose the week.
+        #
+        # Never fails the harvest: a sleeping or broken API simply means there is
+        # nothing new to fold in this week.
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          uv run python scripts/checkpoint_usage.py \
+            --url "https://mach-render-deploy.onrender.com/stats" \
+            --out data/usage.json
+          git add data/usage.json
+          if git diff --staged --quiet; then
+            echo "Usage tally unchanged; nothing to commit."
+            exit 0
+          fi
+          git commit -m "chore: checkpoint MCP usage tally [skip ci]"
+          for attempt in 1 2 3; do
+            if git push; then
+              echo "Pushed usage checkpoint on attempt $attempt."
+              exit 0
+            fi
+            echo "Push rejected (attempt $attempt) — rebasing onto origin/main."
+            git pull --rebase --autostash origin main
+          done
+          echo "::warning::could not push the usage checkpoint; it folds in next run."
+
       - name: Notify the MACH site that fresh signals exist
         # Push, not poll: tell the site to pull the new signals.json immediately,
         # instead of the old fixed 06:30 cron that raced this 05:00 harvest. Fires
