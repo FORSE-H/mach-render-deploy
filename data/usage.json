@@ -1,11 +1,23 @@
 {
   "note": "Durable MCP tool-call tally. The served container counts in memory and is replaced on every deploy, so CI folds each reading into this file. `total_calls` is a floor: calls served between checkpoints and a redeploy are never observed. Aggregate per-tool counts only — no caller identity, no arguments, nothing per-request.",
-  "checkpointed_at": "2026-12-09T22:09:04+00:00",
-  "total_calls": 0,
-  "tools": {},
+  "checkpointed_at": "2026-12-09T22:29:08+00:00",
+  "total_calls": 6,
+  "tools": {
+    "explain_scoring": 1,
+    "get_entry": 1,
+    "get_history": 1,
+    "list_entries": 1,
+    "search_catalog": 2
+  },
   "retired": {},
   "live": {
     "since": "2026-12-09T22:08:58+00:00",
-    "tools": {}
+    "tools": {
+      "explain_scoring": 1,
+      "get_entry": 1,
+      "get_history": 1,
+      "list_entries": 1,
+      "search_catalog": 2
+    }
   }
 }

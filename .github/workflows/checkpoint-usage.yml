@@ -1,0 +1,83 @@
+name: Checkpoint MCP usage
+
+# Banks the served container's in-memory MCP tool-call tally into a committed
+# file, independently of the harvest.
+#
+# WHY THIS EXISTS SEPARATELY FROM harvest.yml
+# The API counts tool calls in memory (core/usage.py). Render's free tier
+# replaces the container on every deploy and on wake from sleep, and the count
+# starts again at zero. The harvest checkpoints too, but it only runs weekly, so
+# between harvests the committed figure sat frozen while the live counter moved
+# — and any redeploy in that gap discarded the calls for good. Observed on
+# 2026-12-09: a harvest pushed at 21:51, Render auto-deployed, and real tool
+# calls at 22:18 never reached the committed file.
+#
+# A few times a day is enough: it costs one short job and narrows the window in
+# which calls can be lost to hours rather than a week.
+#
+# WHAT IS RECORDED: aggregate per-tool call counts only. No caller identity, no
+# arguments, nothing per-request. See data/usage.json and scripts/checkpoint_usage.py.
+
+on:
+  schedule:
+    # Every 6 hours. Deliberately offset from the Monday 05:00 harvest so the
+    # two do not race each other's push.
+    - cron: '20 2,8,14,20 * * *'
+  workflow_dispatch:
+
+# Only one checkpoint at a time: two concurrent runs would race on the commit.
+concurrency:
+  group: checkpoint-usage
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  checkpoint:
+    name: Fold the live tally into data/usage.json
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      # Actions are pinned to a SHA, matching the other workflows in this repo.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v7
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        run: uv sync --frozen --no-dev
+
+      - name: Checkpoint the tally
+        # Never fails the workflow: a sleeping or broken API simply means there
+        # is nothing new to fold in on this tick. The script leaves the existing
+        # file untouched when it cannot read /stats.
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          uv run python scripts/checkpoint_usage.py \
+            --url "https://mach-render-deploy.onrender.com/stats" \
+            --out data/usage.json
+          git add data/usage.json
+          if git diff --staged --quiet; then
+            echo "Usage tally unchanged; nothing to commit."
+            exit 0
+          fi
+          # [skip ci] so banking the tally does not itself trigger a rebuild.
+          git commit -m "chore: checkpoint MCP usage tally [skip ci]"
+          for attempt in 1 2 3; do
+            if git push; then
+              echo "Pushed usage checkpoint on attempt $attempt."
+              exit 0
+            fi
+            echo "Push rejected (attempt $attempt) — rebasing onto origin/main."
+            git pull --rebase --autostash origin main
+          done
+          echo "::warning::could not push the usage checkpoint; it folds in on the next tick."
