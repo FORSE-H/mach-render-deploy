@@ -42,3 +42,13 @@ updates:
       - "github-actions"
     commit-message:
       prefix: "ci"
+    groups:
+      # github/codeql-action/* steps MUST all run the same version: `init`
+      # writes a config that `analyze` reads back, and a mismatch fails the run
+      # outright ("Loaded a configuration file for version X, but running
+      # version Y"). Ungrouped, Dependabot opens one PR per sub-action, so each
+      # PR bumps half the steps and can never pass on its own. Grouping moves
+      # them in a single PR.
+      codeql:
+        patterns:
+          - "github/codeql-action*"
