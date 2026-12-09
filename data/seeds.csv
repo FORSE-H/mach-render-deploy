@@ -390,3 +390,4 @@ inspire,INSPIRE Perioperative Dataset,https://physionet.org/content/inspire/,,da
 mimic-iv-ext-cardiac,MIMIC-IV-Ext Cardiac Disease,https://physionet.org/content/mimic-iv-ext-cardiac-disease/,,datasets,
 bodyparts3d,BodyParts3D / Anatomography,https://lifesciencedb.jp/bp3d/,,datasets,
 neuromorpho,NeuroMorpho.Org,https://neuromorpho.org/,,datasets,
+hmftools,hmftools,https://github.com/hartwigmedical/hmftools,https://github.com/hartwigmedical/hmftools,software,
