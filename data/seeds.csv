@@ -394,3 +394,6 @@ hmftools,hmftools,https://github.com/hartwigmedical/hmftools,https://github.com/
 cosmiic-system,COSMIIC System,https://cosmiic.org,https://github.com/COSMIIC-Community/NNP-API,hardware,
 cosmiic-nova,NOVA,https://cosmiic.org/projects-applications/,https://github.com/COSMIIC-Community/NOVA,hardware,
 echoprime,EchoPrime,https://arxiv.org/abs/2410.09704,https://github.com/echonet/EchoPrime,ai-ml-models,
+medlog,MedLog,https://medlogprotocol.ai/,https://github.com/mims-harvard/MedLog,software,
+pvigil,PVigil,http://zitniklab.hms.harvard.edu/PVigil/,https://github.com/mims-harvard/PVigil,ai-tooling,
+pvatlas,PVAtlas,https://mims-harvard.github.io/PVAtlas/,https://github.com/mims-harvard/PVAtlas,ai-tooling,
